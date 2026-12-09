@@ -22,4 +22,3 @@ We built a 42-case evaluation set and checked the automated grader against human
 ## References
 - [SDAIA Academy on GitHub](https://github.com/SDAIAAcademy)
 - [AE-203 Course: Building AI Agent Systems](https://github.com/SDAIAAcademy/ae-203)
-- [Course version used in this project](https://github.com/SDAIAAcademy/ae-203/tree/ba00f32aa651c0ed76e0c929ca916b63806a404f)
