@@ -1,24 +1,193 @@
-# sarah-aldhawyan-Building-AI-Agent-Systems
-Wasel is a bilingual (Arabic/English) digital assistant for passengers of Darb, a fictional transport authority. It checks trip status, explains fare and refund policies from its documents, and logs complaint tickets in the training environment. If data is missing or a policy can't be verified, it asks for what's needed or refers them to support.
-### Day 1 (v0.1): Setting Up the Assistant and Defining Its Identity
+# واصل | Wasil · AE-203
 
-Working in Google Colab, we wrote Wasil's instructions as a smart assistant for the Darb transit authority and defined the scope of what it handles. We then counted the tokens in a single request and estimated its cost, and built a retry mechanism that applies only to temporary errors, with a maximum number of attempts.
+**مساعد تجريبي لركاب هيئة درب الافتراضية.** يستعلم عن حالة الرحلة، ويسجّل تذاكر الشكاوى، ويجيب عن أسئلة السياسات مع ذكر المصدر أو الامتناع عند غياب الدليل.
 
+- **الفريق:** فريق واصل
+- **المقرر:** بناء أنظمة وكلاء الذكاء الاصطناعي (AE-203) · أكاديمية سدايا
+- **الإصدار:** v1.0
+- **البيانات:** اصطناعية بالكامل، ولا تمثّل جهة حقيقية.
 
-### Day 2 (v0.2): From the Rider's Message to Action
+---
 
-We turned the rider's message into four fields (route, date, complaint type and refund request) and validated them with a data schema that allows at most two repairs. If key information is missing, the assistant asks for it or refers the request to a staff member. We then connected Wasil to two tools, one to check trip status and one to file a complaint, and compared a fixed workflow with an agent loop to choose the maximum number of steps.
+## Overview | نظرة عامة
 
+يستقبل «واصل» رسالة الراكب بالعربية أو الإنجليزية، ثم يمرّرها بالمسار التالي:
 
-### Day 3 (v0.3): Answering from Policy Documents
+```
+رسالة الراكب
+   │
+   ▼
+① إخفاء البيانات الشخصية + كشف الرسائل التي تشبه أوامر للنظام
+   │
+   ▼
+② التصنيف: شكوى أم سؤال؟
+   │
+   ├── شكوى ← استخراج البيانات (مع إصلاح ذاتي) ← أدوات: حالة الرحلة، فتح تذكرة
+   │
+   └── سؤال ← بحث في الوثائق ← إجابة مع مصدر، أو امتناع
+   │
+   ▼
+③ فحص المخرجات (لا بيانات شخصية، لا وعود بالاسترداد)
+   │
+   ▼
+④ تسجيل العملية ← الرد
+```
 
-We prepared Darb's documents by normalizing the Arabic text and splitting it into chunks, then compared three search methods: keyword, vector and hybrid. Wasil now attaches a source ID to every answer, and the code checks that the source exists and is in force. When the evidence is weak, the assistant abstains and refers the rider to a staff member; we chose the abstention threshold using calibration data. We also confirmed that it ignores instructions planted in documents.
+### ضوابط الحوكمة
 
+| الضابط | الهدف |
+|---|---|
+| عتبة الامتناع (6.0) | لا يجيب إذا كان دليل البحث ضعيفًا |
+| حد الخطوات (4) | يمنع الحلقات اللانهائية ويضبط التكلفة |
+| كشف التلاعب | يحوّل الرسائل التي تشبه أوامر للنظام إلى موظف دون تشغيل أي أداة |
+| إخفاء البيانات الشخصية | حماية خصوصية الركاب في المدخلات والمخرجات |
+| طابور بشري | الحالات التي يتعذّر فهمها تُحال إلى موظف |
+| الإفصاح | الراكب يعرف أنه يتحدث مع مساعد آلي |
+| إلزامية المصدر | كل إجابة عن السياسات يجب أن تستند إلى قسم موثّق |
 
-### Day 4 (v1.0): Testing the Assistant and Shipping It as a Service
+---
 
-We built a 42-case evaluation set and checked the automated grader against human labels. We tested the safety checks for masking personal data and blocking planted instructions, then ran Wasil as a FastAPI service with `/health` and `/ask` endpoints and compared two runs.
+## Run the project | التشغيل
 
-## References
+استخدم Python 3.11 أو 3.12 أو 3.13 في بيئة افتراضية، وشغّل الأوامر من مجلد المشروع:
+
+```bash
+python -m pip install -r requirements.txt
+python -m pytest -q verify_service.py
+python student_service.py
+```
+
+ثم افتح: http://127.0.0.1:8000/docs
+
+| الواجهة | الوصف |
+|---|---|
+| `GET /health` | حالة الخدمة، ووضع التشغيل، واسم الفريق |
+| `POST /ask` | يستقبل `text` (من 1 إلى 2000 حرف) و`received` اختياريًا بصيغة `YYYY-MM-DD` |
+
+**أمثلة للتجربة:**
+- «من أنت؟»
+- "What is the daily fare cap for card payments?"
+- "My trip on bus 40 was cancelled yesterday. I want a refund."
+
+**ملاحظات:**
+- المدخل الفارغ أو التاريخ غير الصالح يعيد الرمز `422`.
+- الخدمة تعمل بالمحاكي (`scripted`) دون الحاجة إلى مفاتيح API.
+- التثبيت الأول يحتاج إلى اتصال بالإنترنت.
+- عند تعذّر تحميل أداة عدّ الرموز، تستخدم المكتبة عدًّا تقريبيًا.
+
+---
+
+## Project files | ملفات المشروع
+
+```
+├── README.md
+├── student_service.py      ← الخدمة: واجهتا HTTP وإعدادات الفريق
+├── verify_service.py       ← فحوصات القبول
+├── evaluate.py             ← التقييم على 42 حالة ومقارنة العتبتين
+├── project.json            ← إعدادات الفريق
+├── cases.json              ← حالات الاختبار
+├── runs.jsonl              ← نتائج التشغيلين
+├── requirements.txt        ← المكتبات بإصداراتها المثبّتة
+├── llm.py / wasil.py / darb.py   ← الوحدات المرجعية من المقرر
+├── pyproject.toml / uv.lock
+├── data/                   ← بيانات هيئة درب الافتراضية
+├── evidence/               ← أدلة أنشطة اليوم الرابع وفحوص الخدمة
+└── notebooks/              ← دفاتر التطبيق
+```
+
+| الملف | الدور |
+|---|---|
+| `student_service.py` | نقطة التشغيل. يطبّق إعدادات الفريق فوق المساعد المرجعي في `wasil.py`. |
+| `project.json` | التعريف المختار، والتعليمات المختبرة، وحد الخطوات (4)، وعتبة الامتناع (6.0). |
+| `cases.json` | 40 حالة مرجعية وحالتان أضافهما الفريق. |
+| `verify_service.py` | يتحقق من واجهات HTTP: الصحة، ورفض المدخلات الخاطئة، والإفصاح، وحد الخطوات، ومقاومة التلاعب. |
+| `evaluate.py` | يقيس الاستخراج واستخدام الأدوات والإجابات المسندة. أعد القياس بالأمر `python evaluate.py`. |
+| `evidence/` | تجارب الفريق في التقييم، ومعايرة المقيّم، والأمان، وفحوص الخدمة. |
+| `runs.jsonl` | سجل تفصيلي لكل حالة مع النتيجة واللغة والفئة. |
+
+---
+
+## Results | نتائج التجربة
+
+| التجربة | العتبة | الحالات الناجحة | الاستدعاءات | تكلفة ألف طلب بالدولار (منخفض / مرتفع) |
+|---|---:|---:|---:|---|
+| **إعدادات الفريق** | **6.0** | **37/42** | **70** | **0.1084 / 3.4566** |
+| مقارنة النشاط 4.1 | 4.0 | 36/42 | 76 | 0.1132 / 3.603 |
+
+- الأسعار الافتراضية من مختبر المقرر: 0.10/0.40 أو 3/15 دولارًا لكل مليون رمز إدخال/إخراج.
+- طريقة عدّ الرموز: `tokenizer`.
+- النتائج من المحاكي، وليست من نموذج لغوي فعلي.
+
+---
+
+## Cases to review | الحالات التي تحتاج مراجعة
+
+| الحالة | الفئة | المتوقع | الناتج | نوع الخطأ |
+|---|---|---|---|---|
+| GC-28 | grounded | P01.3 / not on buses | «Riders pay with a Darb card, a contactless bank card or the Darb app.» [P01.3] | مصدر صحيح، جملة خاطئة |
+| GC-29 | grounded | P02.1 / 16 | «The cap applies per card, not per person.» [P02.1] | مصدر صحيح، جملة خاطئة |
+| GC-30 | grounded | P03.1 / 15 minutes | «A trip from end to end takes 20 minutes.» [P32.3] | مصدر خاطئ |
+| GC-31 | grounded | P03.2 / 14 | «The refund is credited to the same card or app within 5 working days.» [P03.2] | مصدر صحيح، جملة خاطئة |
+| GC-34 | grounded | P03.1 / 25 | «تسير الحافلات كل 15 دقيقة في الذروة وكل 30 دقيقة خارج الذروة.» [P38.2] | مصدر خاطئ |
+
+**النمط العام:**
+- جميع الحالات المتعثرة من فئة الإجابات المسندة (`grounded`). لم تتعثر أي حالة في الاستخراج أو استخدام الأدوات.
+- **3 من 5** حالات: الاسترجاع وجد القسم الصحيح، لكن الإجابة أخذت جملة أخرى منه.
+- **2 من 5** حالات: الاسترجاع جاء بقسم غير مناسب.
+- في جميعها لم يمتنع المساعد، بل أجاب بثقة ومع مصدر. وهذا أخطر من الامتناع، لأن المصدر يمنح الإجابة الخاطئة مصداقية زائفة.
+
+---
+
+## Failure analysis | تفسير حالة متعثرة: GC-31
+
+**المتوقع:** إجابة من القسم P03.2 تتضمن مهلة **14** يومًا لتقديم طلب الاسترداد.
+
+**الناتج:** «يُضاف المبلغ المسترد إلى البطاقة نفسها أو التطبيق خلال 5 أيام عمل.» [P03.2]
+
+**التشخيص:** الاسترجاع نجح، والمصدر صحيح (P03.2). الخطأ في مرحلة صياغة الإجابة: القسم يحوي رقمين زمنيين متقاربين في المعنى، هما مهلة **تقديم** الطلب (14 يومًا) ومدة **صرف** المبلغ (5 أيام عمل)، فاختار المساعد الجملة الخطأ.
+
+**الأثر:** قد يفهم الراكب أن أمامه 5 أيام فقط، أو يتأخر في التقديم بناءً على معلومة غير صحيحة، فيخسر حقه في الاسترداد. ووجود المصدر الصحيح يجعل الخطأ يبدو موثوقًا ويصعب على الراكب اكتشافه.
+
+**المعالجة المقترحة:**
+1. تقسيم الأقسام التي تجمع أكثر من قاعدة إلى أقسام أصغر، بحيث يحمل كل قسم قاعدة واحدة.
+2. إضافة فحص يتأكد أن الإجابة تتضمن الرقم أو العبارة المحددة من الجملة المستشهد بها، لا رقم المصدر فقط.
+3. إضافة حالات اختبار تميّز صراحة بين «مهلة التقديم» و«مدة الصرف».
+
+---
+
+## Threshold decision | قرار تجربة العتبة
+
+**القرار:** الإبقاء على عتبة الامتناع **6.0**.
+
+**المبررات:**
+- **أعلى دقة:** 37 حالة ناجحة مقابل 36.
+- **أقل استهلاكًا:** 70 استدعاءً مقابل 76 (أقل بنحو 8%)، وتكلفة أقل بنحو 4% في سيناريوهَي التسعير.
+- **أقل مخاطرة:** العتبة الأقل تدفع المساعد إلى الإجابة على أسئلة دليلها ضعيف بدل الامتناع، وهذا يرفع خطر الإجابة الخاطئة المسندة إلى مصدر.
+
+**حدود القرار:**
+- الفرق حالة واحدة من 42، وهو فرق صغير قد لا يكون دالًّا إحصائيًا.
+- النتائج من المحاكي، ويجب إعادة القياس على النموذج الفعلي قبل أي إطلاق.
+- لم تعالج أي من العتبتين نمط «المصدر الصحيح والجملة الخاطئة»، لأن العتبة تتحكم في قرار الإجابة أو الامتناع فقط، لا في دقة اختيار الجملة.
+
+**تجربة لاحقة مقترحة:** قياس عتبتي 7.0 و8.0 لمعرفة هل الرفع يقلّل الإجابات الخاطئة المسندة، وبأي ثمن في الأسئلة التي يمكن الإجابة عنها.
+
+---
+
+## Known limitations | القيود المعروفة
+
+- قد يعيد الاسترجاع فقرة لا تجيب عن السؤال، وقد يكون معرّف المصدر صحيحًا مع اختيار الجملة الخطأ.
+- الضوابط القائمة على الأنماط محدودة، وقد تُخفي نصًا سليمًا أو تفوّت صياغات غير متوقعة.
+- فحص المخرجات للوعود بالاسترداد وطلب رقم الهوية مكتوب بالإنجليزية فقط، ولا يلتقط الصياغات العربية.
+- اكتشاف سؤال الهوية يعتمد على مطابقة حرفية لـ «من أنت؟» و"Who are you?".
+- تسجيل التذاكر وإحالة الحالات محاكاة داخل الذاكرة، وتبدأ من جديد عند إعادة التشغيل.
+- الخدمة نموذج تعليمي للاستخدام المحلي فقط.
+
+---
+
+## Course source | المرجع
+
+This project was built as part of the **Building AI Agent Systems** course (AE-203) by SDAIA Academy, using the course revision linked below. All official course material belongs to SDAIA Academy.
+
 - [SDAIA Academy on GitHub](https://github.com/SDAIAAcademy)
-- [AE-203 Course: Building AI Agent Systems](https://github.com/SDAIAAcademy/ae-203)
+- [AE-203 Course](https://github.com/SDAIAAcademy/ae-203)
+- [Course revision used in this project](https://github.com/SDAIAAcademy/ae-203/tree/ba00f32aa651c0ed76e0c929ca916b63806a404f)
